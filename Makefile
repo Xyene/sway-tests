@@ -23,7 +23,7 @@ OBJS := build/sway-xtest-shim.o \
 	build/virtual-keyboard-unstable-v1-protocol.o \
 	build/wlr-virtual-pointer-unstable-v1-protocol.o
 
-.PHONY: all clean
+.PHONY: all clean wlfz-client wlfz-clean
 
 all: $(BIN)
 
@@ -53,3 +53,17 @@ $(BIN): $(OBJS) | bin
 
 clean:
 	rm -f build/*.c build/*.h build/*.o $(BIN)
+
+# wl-fuzzer's program interpreter, built from the pinned submodule (see
+# README.md, "Wayland client tests"). The binary stays in the submodule's
+# build directory, next to the sway target's ctl allowlist it reads.
+WLFZ_DIR := third_party/wl-fuzzer
+
+wlfz-client:
+	@test -f $(WLFZ_DIR)/client/Makefile || { \
+		echo "error: $(WLFZ_DIR) is empty; run: git submodule update --init $(WLFZ_DIR)" >&2; \
+		exit 1; }
+	$(MAKE) -C $(WLFZ_DIR)/client TARGET=sway
+
+wlfz-clean:
+	$(MAKE) -C $(WLFZ_DIR)/client distclean
