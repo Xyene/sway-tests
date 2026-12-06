@@ -1,0 +1,33 @@
+# wlfz v1
+# sway issue 9416: a popup created before its parent toplevel is mapped.
+# The toplevel and the popup both make their initial commit; the popup must
+# then be configured (or dismissed with popup_done) before the client maps
+# the toplevel, as GTK 4 waits for that configure.
+connect c0
+bind c0 comp wl_compositor 6
+bind c0 shm wl_shm 1
+bind c0 wm xdg_wm_base 5
+req comp.create_surface new:ts
+req wm.get_xdg_surface new:txs o:ts
+req txs.get_toplevel new:tl
+req ts.commit
+req wm.create_positioner new:pos
+req pos.set_size i:100 i:50
+req pos.set_anchor_rect i:0 i:0 i:1 i:1
+req comp.create_surface new:ps
+req wm.get_xdg_surface new:pxs o:ps
+req pxs.get_popup new:pp o:txs o:pos
+req ps.commit
+roundtrip c0
+wait 100
+roundtrip c0
+# skipped (skip:stale) if the popup was never configured
+#@ ack_popup
+req pxs.ack_configure u:$ev!:pxs.configure.0
+req txs.ack_configure u:$ev!:txs.configure.0
+#@ map
+req shm.create_pool new:pool h:shm:480000 i:480000
+req pool.create_buffer new:buf i:0 i:400 i:300 i:1600 u:1
+req ts.attach o:buf i:0 i:0
+req ts.commit
+roundtrip c0

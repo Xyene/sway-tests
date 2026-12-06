@@ -1,0 +1,94 @@
+# wlfz v1
+# Toplevels A and B side by side. With the workspace focused (`focus
+# parent`), A opens a non-grabbing xdg_popup; `focus child` then gives focus
+# back to A (the popup should stay open), and `focus right` moves focus to B
+# (the popup should be dismissed). For w003-focus-child-keeps-popups.t.
+connect c0
+bind c0 comp wl_compositor 6
+bind c0 shm wl_shm 1
+bind c0 wm xdg_wm_base 5
+req shm.create_pool new:pool h:shm:4194304 i:4194304
+req pool.create_buffer new:buf i:0 i:640 i:400 i:2560 u:1
+req pool.create_buffer new:pbuf i:2097152 i:100 i:50 i:400 u:1
+# toplevel A
+req comp.create_surface new:as
+req wm.get_xdg_surface new:axs o:as
+req axs.get_toplevel new:atl
+req atl.set_title s:"A"
+req as.commit
+roundtrip c0
+req axs.ack_configure u:$ev!:axs.configure.0
+req as.attach o:buf i:0 i:0
+req as.commit
+roundtrip c0
+wait 60
+roundtrip c0
+# toplevel B, to the right of A
+req comp.create_surface new:bs
+req wm.get_xdg_surface new:bxs o:bs
+req bxs.get_toplevel new:btl
+req btl.set_title s:"B"
+req bs.commit
+roundtrip c0
+req bxs.ack_configure u:$ev!:bxs.configure.0
+req bs.attach o:buf i:0 i:0
+req bs.commit
+roundtrip c0
+wait 60
+roundtrip c0
+req axs.ack_configure u:$ev!:axs.configure.0
+req as.commit
+req bxs.ack_configure u:$ev!:bxs.configure.0
+req bs.commit
+roundtrip c0
+ctl "[title=A] focus"
+roundtrip c0
+wait 60
+roundtrip c0
+req axs.ack_configure u:$ev!:axs.configure.0
+req as.commit
+req bxs.ack_configure u:$ev!:bxs.configure.0
+req bs.commit
+ctl "focus parent"
+roundtrip c0
+wait 60
+roundtrip c0
+req axs.ack_configure u:$ev!:axs.configure.0
+req as.commit
+roundtrip c0
+# a non-grabbing popup (a tooltip) on A, mapped while the workspace has focus
+#@ popup
+req wm.create_positioner new:pos
+req pos.set_size i:100 i:50
+req pos.set_anchor_rect i:10 i:10 i:1 i:1
+req comp.create_surface new:ps
+req wm.get_xdg_surface new:pxs o:ps
+req pxs.get_popup new:pp o:axs o:pos
+req ps.commit
+roundtrip c0
+wait 30
+roundtrip c0
+req pxs.ack_configure u:$ev!:pxs.configure.0
+req ps.attach o:pbuf i:0 i:0
+req ps.commit
+roundtrip c0
+wait 60
+roundtrip c0
+# focus moves into the workspace, to A
+#@ child
+ctl "focus child"
+roundtrip c0
+wait 100
+roundtrip c0
+req axs.ack_configure u:$ev!:axs.configure.0
+req as.commit
+req bxs.ack_configure u:$ev!:bxs.configure.0
+req bs.commit
+roundtrip c0
+# control: focus leaves A
+#@ right
+ctl "focus right"
+roundtrip c0
+wait 100
+roundtrip c0
+roundtrip c0
