@@ -28,6 +28,13 @@ sub current_pid {
     return $sway_pid;
 }
 
+# Forget a sway that died and that the caller has reaped, so that the
+# SIGCHLD handler, exit_gracefully and the END block leave its pid alone.
+sub forget_pid {
+    my ($pid) = @_;
+    undef $sway_pid if defined($sway_pid) && (!defined($pid) || $pid == $sway_pid);
+}
+
 sub register_lifecycle_hooks {
     my (%hooks) = @_;
     push @before_launch_hooks, $hooks{before_launch} if $hooks{before_launch};
