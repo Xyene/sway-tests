@@ -1,4 +1,4 @@
-# Sway ⇔ i3 compatibility auto-tester
+# sway-tests
 
 Headless test harness for running upstream [i3](https://github.com/i3/i3) Perl (`prove`) UI tests and custom Sway-vs-i3 behavioral regression tests against Sway (`WLR_BACKENDS=headless`, `WLR_RENDERER=pixman`) and reference `i3` (`Xvfb`), with failure recordings and side-by-side lockstep comparison videos.
 
