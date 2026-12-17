@@ -26,6 +26,7 @@ use POSIX qw(:sys_wait_h);
 use Test::More ();
 use Time::HiRes qw(sleep time);
 use WlfzTest::Client;
+use WlfzTest::Capture;
 
 our @EXPORT = qw(
     wlfz_client_path
@@ -33,6 +34,7 @@ our @EXPORT = qw(
     wlfz_skip_unless_synth
     wlfz_run
     wl_client
+    capture
     wlfz_events
     wlfz_op
     wlfz_ran
@@ -220,6 +222,10 @@ sub _setup_child_env {
 
 sub wl_client {
     return WlfzTest::Client->new(@_);
+}
+
+sub capture {
+    return WlfzTest::Capture::capture(@_);
 }
 
 # run(PROGRAM, %opts) -> result

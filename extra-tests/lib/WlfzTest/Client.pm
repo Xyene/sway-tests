@@ -532,10 +532,14 @@ sub popup {
     my $buf = $self->_resolve_buffer(width => $w, height => $h, pattern => 'solid',
         color => 'ffffff', %opts, client => $ci);
 
+    my $anchor = $opts{anchor} // 5;      # top_left: anchor at (x, y)
+    my $gravity = $opts{gravity} // 8;    # bottom_right: place popup top-left at anchor
     my @ops = (
         "req $wm.create_positioner new:$pos",
         "req $pos.set_size i:$w i:$h",
         "req $pos.set_anchor_rect i:$ax i:$ay i:$aw i:$ah",
+        "req $pos.set_anchor u:$anchor",
+        "req $pos.set_gravity u:$gravity",
         "req $comp.create_surface new:$s",
         "req $wm.get_xdg_surface new:$xs o:$s",
         "req $xs.get_popup new:$pp o:$pxs o:$pos",
