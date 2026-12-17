@@ -148,3 +148,44 @@ after `launch_with_config`, which skips the test on a stock sway. With an
 ASan build of sway, pass `-e ASAN_OPTIONS=detect_leaks=0:detect_odr_violation=0`
 to `docker exec`; the client itself runs without the sanitizer options and
 always uses the system libwayland.
+
+### Interactive clients and screen capture
+
+When a test needs to interleave Wayland client actions, sway IPC commands, and
+pixel checks, `wl_client()` spawns `wlfz-client --interactive` and
+`capture()` grabs a `grim` screenshot into an inspectable image object:
+
+```perl
+my $c = wl_client();
+my $tl  = $c->toplevel(width => 400, height => 400, pattern => 'solid', color => '#000000');
+my $buf = $c->buffer(width => 24, height => 12, pattern => 'quad');
+my $cur = $c->cursor(buffer => $buf, transform => '90');
+$c->pointer();
+$c->sync();
+
+cmd('seat seat0 cursor set 100 100');
+$c->set_cursor($cur);
+
+my $img = capture(cursor => 1);
+$img->ok_pattern('rotated quad cursor',
+    x => 100, y => 100, width => 24, height => 12,
+    pattern => 'quad', transform => '90');
+
+my $r = $c->close();
+wlfz_ran($r);
+wlfz_no_protocol_error($r);
+wlfz_sway_alive($r);
+```
+
+- `wl_client()` exposes low-level `send`, `sync`/`mark`, `wait_mark`,
+  `wait_event`, `events`, and `bind`, plus surface helpers (`buffer`, `attach`,
+  `toplevel`, `subsurface`, `pointer`, `cursor`, `set_cursor`, `popup`,
+  `layer_surface`). Patterned shm buffers support `solid`, `quad` (four-colour
+  quadrants), and `checker` at any size. `close()` shuts the client down cleanly
+  and returns a result compatible with `wlfz_ran`, `wlfz_no_protocol_error`,
+  and `wlfz_sway_alive`.
+- `capture(cursor => 0|1, region => [x, y, w, h], output => ..., scale => ...)`
+  returns an image with `pixel($x, $y)`, `region_colors(...)`, `matches_pattern`
+  (checking `solid`, `quad`, and `checker` under any `wl_output` transform),
+  `ok_pattern`, `ok_pixel`, `ok_region_eq`, and `save_png`. Any failing image
+  assertion automatically writes a PNG screenshot next to the test output.
