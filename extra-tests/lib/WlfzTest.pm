@@ -25,12 +25,14 @@ use JSON::XS;
 use POSIX qw(:sys_wait_h);
 use Test::More ();
 use Time::HiRes qw(sleep time);
+use WlfzTest::Client;
 
 our @EXPORT = qw(
     wlfz_client_path
     wlfz_skip_unless_sway
     wlfz_skip_unless_synth
     wlfz_run
+    wl_client
     wlfz_events
     wlfz_op
     wlfz_ran
@@ -202,6 +204,24 @@ sub _labels {
     return \%labels;
 }
 
+sub _setup_child_env {
+    my ($extra, $wayland_debug) = @_;
+    $ENV{WAYLAND_DEBUG} = 'client' if $wayland_debug;
+    # the socket sits next to sway's IPC socket, in its runtime dir
+    $ENV{WAYLAND_DISPLAY} = dirname($ENV{SWAYSOCK}) . "/$ENV{WAYLAND_DISPLAY}"
+        if defined($ENV{SWAYSOCK}) && defined($ENV{WAYLAND_DISPLAY})
+        && $ENV{WAYLAND_DISPLAY} !~ m{^/};
+    # x11 ops use $WLFZ_DISPLAY (sway's Xwayland), never $DISPLAY
+    $ENV{WLFZ_DISPLAY} = $ENV{DISPLAY} if defined $ENV{DISPLAY};
+    delete $ENV{LD_LIBRARY_PATH};
+    delete $ENV{ASAN_OPTIONS};
+    $ENV{$_} = $extra->{$_} for keys %{$extra // {}};
+}
+
+sub wl_client {
+    return WlfzTest::Client->new(@_);
+}
+
 # run(PROGRAM, %opts) -> result
 #   PROGRAM     program text (anything with a newline) or a file name,
 #               looked up in extra-tests/wlfz/progs/ unless it is a path
@@ -257,16 +277,7 @@ sub wlfz_run {
         open(STDIN, '<&', $in_r) or POSIX::_exit(126);
         open(STDOUT, '>&', $out_w) or POSIX::_exit(126);
         open(STDERR, '>', $lfile) or POSIX::_exit(126);
-        $ENV{WAYLAND_DEBUG} = 'client';
-        # the socket sits next to sway's IPC socket, in its runtime dir
-        $ENV{WAYLAND_DISPLAY} = dirname($ENV{SWAYSOCK}) . "/$ENV{WAYLAND_DISPLAY}"
-            if defined($ENV{SWAYSOCK}) && defined($ENV{WAYLAND_DISPLAY})
-            && $ENV{WAYLAND_DISPLAY} !~ m{^/};
-        # x11 ops use $WLFZ_DISPLAY (sway's Xwayland), never $DISPLAY
-        $ENV{WLFZ_DISPLAY} = $ENV{DISPLAY} if defined $ENV{DISPLAY};
-        delete $ENV{LD_LIBRARY_PATH};
-        delete $ENV{ASAN_OPTIONS};
-        $ENV{$_} = $opts{env}{$_} for keys %{$opts{env} // {}};
+        _setup_child_env($opts{env}, 1);
         exec(@argv) or POSIX::_exit(127);
     }
     close($in_r);
