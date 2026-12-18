@@ -178,12 +178,13 @@ wlfz_sway_alive($r);
 ```
 
 - `wl_client()` exposes low-level `send`, `sync`/`mark`, `wait_mark`,
-  `wait_event`, `events`, and `bind`, plus surface helpers (`buffer`, `attach`,
-  `toplevel`, `subsurface`, `pointer`, `cursor`, `set_cursor`, `popup`,
-  `layer_surface`). Patterned shm buffers support `solid`, `quad` (four-colour
-  quadrants), and `checker` at any size. `close()` shuts the client down cleanly
-  and returns a result compatible with `wlfz_ran`, `wlfz_no_protocol_error`,
-  and `wlfz_sway_alive`.
+  `wait_event`, `events`, and `bind`, plus surface helpers (`buffer`,
+  `single_pixel_buffer`, `viewport`, `alpha_modifier`, `attach`,
+  `ack_configure`, `toplevel`, `subsurface`, `pointer`, `cursor`,
+  `set_cursor`, `popup`, `layer_surface`). Patterned shm buffers support
+  `solid`, `quad` (four-colour quadrants), and `checker` at any size.
+  `close()` shuts the client down cleanly and returns a result compatible with
+  `wlfz_ran`, `wlfz_no_protocol_error`, and `wlfz_sway_alive`.
 - `capture(cursor => 0|1, region => [x, y, w, h], output => ..., scale => ...)`
   returns an image with `pixel($x, $y)`, `region_colors(...)`, `matches_pattern`
   (checking `solid`, `quad`, and `checker` under any `wl_output` transform),

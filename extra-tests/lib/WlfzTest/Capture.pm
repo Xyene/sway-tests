@@ -308,34 +308,42 @@ sub ok_pattern {
 }
 
 sub ok_pixel {
-    my ($self, $x, $y, $want, $name) = @_;
-    my $got = $self->pixel($x, $y);
+    my ($self, $x, $y, $want, $name, %opts) = @_;
+    my ($gr, $gg, $gb) = $self->_rgb($x, $y);
+    my $got = sprintf('#%02x%02x%02x', $gr, $gg, $gb);
     my $exp = _norm_hex($want);
-    my $ok = $got eq $exp;
+    my ($er, $eg, $eb) = _hex_to_rgb($exp);
+    my $tol = $opts{tolerance} // 0;
+    my $ok = _rgb_match($gr, $gg, $gb, $er, $eg, $eb, $tol);
     local $Test::Builder::Level = $Test::Builder::Level + 1;
     my $pass = Test::More->builder->ok($ok, $name // "pixel ($x,$y) is $exp");
     unless ($pass) {
         my $png = $self->_save_failure_png($name // "pixel-$x-$y");
         Test::More::diag("pixel ($x,$y): got $got, expected $exp"
+            . ($tol ? " (tol $tol)" : '')
             . (defined($png) ? "\nsaved failure PNG: $png" : ''));
     }
     return $pass;
 }
 
 sub ok_region_eq {
-    my ($self, $r1, $r2, $name) = @_;
+    my ($self, $r1, $r2, $name, %opts) = @_;
     my ($x1, $y1, $w, $h) = @$r1;
     my ($x2, $y2, $w2, $h2) = @$r2;
     die "ok_region_eq: region sizes differ (${w}x${h} vs ${w2}x${h2})\n"
         if $w != $w2 || $h != $h2;
+    my $tol = $opts{tolerance} // 0;
     my ($ok, $err) = (1, '');
     OUTER: for my $dy (0 .. $h - 1) {
         for my $dx (0 .. $w - 1) {
-            my $p1 = $self->pixel($x1 + $dx, $y1 + $dy);
-            my $p2 = $self->pixel($x2 + $dx, $y2 + $dy);
-            if ($p1 ne $p2) {
+            my @c1 = $self->_rgb($x1 + $dx, $y1 + $dy);
+            my @c2 = $self->_rgb($x2 + $dx, $y2 + $dy);
+            if (!_rgb_match(@c1, @c2, $tol)) {
+                my $p1 = sprintf('#%02x%02x%02x', @c1);
+                my $p2 = sprintf('#%02x%02x%02x', @c2);
                 $ok = 0;
-                $err = "regions differ at offset ($dx,$dy): ($x1+$dx,$y1+$dy)=$p1 vs ($x2+$dx,$y2+$dy)=$p2";
+                $err = "regions differ at offset ($dx,$dy): ($x1+$dx,$y1+$dy)=$p1 vs ($x2+$dx,$y2+$dy)=$p2"
+                    . ($tol ? " (tol $tol)" : '');
                 last OUTER;
             }
         }

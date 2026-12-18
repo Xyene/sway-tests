@@ -28,8 +28,11 @@ my %DEFAULT_VER = (
     wl_shm                          => 1,
     wl_seat                         => 5,
     xdg_wm_base                     => 5,
-    zwlr_layer_shell_v1             => 4,
-    zwlr_virtual_pointer_manager_v1 => 1,
+    zwlr_layer_shell_v1               => 4,
+    zwlr_virtual_pointer_manager_v1   => 1,
+    wp_single_pixel_buffer_manager_v1 => 1,
+    wp_alpha_modifier_v1              => 1,
+    wp_viewporter                     => 1,
 );
 
 my %LAYER_NUM = (
@@ -124,9 +127,12 @@ sub new {
         parse_errors => [],
         bound        => {},
         connected    => {},
-        buffers      => {},
-        pointers     => {},
-        result       => undef,
+        buffers        => {},
+        pointers       => {},
+        viewports      => {},
+        viewport_size  => {},
+        alpha_surfaces => {},
+        result         => undef,
     }, $class;
 
     if ($opts{connect} // 1) {
@@ -357,6 +363,87 @@ sub buffer {
     return $buf;
 }
 
+sub _norm_u32 {
+    my ($v) = @_;
+    $v = 0 if $v < 0;
+    $v = 1 if $v > 1;
+    return int($v * 0xFFFFFFFF + 0.5);
+}
+
+sub single_pixel_buffer {
+    my ($self, %opts) = @_;
+    my $ci = $opts{client} // 'c0';
+    my ($r, $g, $b, $a);
+    if (defined $opts{color}) {
+        my $hex = _clean_hex($opts{color});
+        my ($ah, $rh, $gh, $bh) = length($hex) == 8
+            ? ($hex =~ /^(..)(..)(..)(..)$/)
+            : ('ff', $hex =~ /^(..)(..)(..)$/);
+        ($r, $g, $b, $a) = map { hex($_) * 0x01010101 } ($rh, $gh, $bh, $ah);
+    } elsif ($opts{raw}) {
+        ($r, $g, $b, $a) = map { ($opts{$_} // 0) + 0 } qw(r g b a);
+    } else {
+        ($r, $g, $b) = map { _norm_u32($opts{$_} // 0) } qw(r g b);
+        $a = _norm_u32($opts{a} // 1);
+    }
+    my $mgr = $self->bind('wp_single_pixel_buffer_manager_v1', 1, client => $ci);
+    my $buf = $opts{name} // $self->_gen('spb');
+    $self->send("req $mgr.create_u32_rgba_buffer new:$buf u:$r u:$g u:$b u:$a");
+    $self->{buffers}{$buf} = { width => 1, height => 1, pattern => 'single_pixel', client => $ci };
+    return $buf;
+}
+
+sub viewport {
+    my ($self, $target, %opts) = @_;
+    my $ci = $opts{client} // 'c0';
+    my $surf = _surf_name($target);
+    my $vp = $self->{viewports}{$surf};
+    if (!$vp) {
+        my $vpm = $self->bind('wp_viewporter', 1, client => $ci);
+        $vp = $self->_gen('vp');
+        $self->send("req $vpm.get_viewport new:$vp o:$surf");
+        $self->{viewports}{$surf} = $vp;
+    }
+    if (defined($opts{width}) && defined($opts{height})) {
+        my ($w, $h) = ($opts{width} + 0, $opts{height} + 0);
+        $self->send("req $vp.set_destination i:$w i:$h");
+        if ($w > 0 && $h > 0) {
+            $self->{viewport_size}{$surf} = [ $w, $h ];
+        } else {
+            delete $self->{viewport_size}{$surf};
+        }
+    }
+    if ($opts{commit}) {
+        $self->send("req $surf.commit");
+        $self->sync() if $opts{sync} // 1;
+    }
+    return $vp;
+}
+
+sub alpha_modifier {
+    my ($self, $target, $mult, %opts) = @_;
+    my $ci = $opts{client} // 'c0';
+    my $surf = _surf_name($target);
+    my $as = $self->{alpha_surfaces}{$surf};
+    if (!$as) {
+        my $mgr = $self->bind('wp_alpha_modifier_v1', 1, client => $ci);
+        $as = $self->_gen('alpha');
+        $self->send("req $mgr.get_surface new:$as o:$surf");
+        $self->{alpha_surfaces}{$surf} = $as;
+    }
+    my $u = $opts{raw} ? ($mult + 0) : _norm_u32($mult);
+    my @ops = ("req $as.set_multiplier u:$u");
+    if ($opts{commit} // 1) {
+        if (my $vp_sz = $self->{viewport_size}{$surf}) {
+            push @ops, "req $surf.damage i:0 i:0 i:$vp_sz->[0] i:$vp_sz->[1]";
+        }
+        push @ops, "req $surf.commit";
+    }
+    $self->send(@ops);
+    $self->sync() if ($opts{commit} // 1) && ($opts{sync} // 1);
+    return $as;
+}
+
 sub _resolve_buffer {
     my ($self, %opts) = @_;
     if (defined $opts{buffer}) {
@@ -377,6 +464,9 @@ sub attach {
     my $meta = $self->{buffers}{$buf};
     my ($bw, $bh) = $meta ? ($meta->{width}, $meta->{height}) : ($opts{width} // 100, $opts{height} // 100);
     my ($dw, $dh) = (defined($tr) && ($tr & 1)) ? ($bh, $bw) : ($bw, $bh);
+    if (my $vp_sz = $self->{viewport_size}{$surf}) {
+        ($dw, $dh) = @$vp_sz unless defined($opts{width}) || defined($opts{height});
+    }
 
     my @ops;
     push @ops, "req $surf.set_buffer_transform i:$tr" if defined $tr;
@@ -411,12 +501,30 @@ sub toplevel {
     $self->sync();
 
     $self->send("req $xs.ack_configure u:\$ev!:$xs.configure.0");
+    if ($opts{viewport}) {
+        my ($vw, $vh) = @{$opts{viewport}};
+        $self->viewport($s, width => $vw, height => $vh, client => $ci);
+    }
+    if (defined $opts{alpha}) {
+        $self->alpha_modifier($s, $opts{alpha}, commit => 0, client => $ci);
+    }
     $self->attach($s, $buf,
         (defined($opts{transform}) ? (transform => $opts{transform}) : ()),
         (defined($opts{scale}) ? (scale => $opts{scale}) : ()),
         sync => ($opts{sync} // 1),
     );
     return { surface => $s, xdg_surface => $xs, toplevel => $tl, buffer => $buf };
+}
+
+sub ack_configure {
+    my ($self, $target, %opts) = @_;
+    my $xs = ref($target) eq 'HASH' ? $target->{xdg_surface} : $target;
+    my $surf = ref($target) eq 'HASH' ? $target->{surface} : undef;
+    my @ops = ("req $xs.ack_configure u:\$ev:$xs.configure.0");
+    push @ops, "req $surf.commit" if defined($surf) && ($opts{commit} // 1);
+    $self->send(@ops);
+    $self->sync() if $opts{sync} // 1;
+    return $self;
 }
 
 sub subsurface {
@@ -439,6 +547,13 @@ sub subsurface {
     push @ops, "req $sub.set_desync" if $desync;
     $self->send(@ops);
 
+    if ($opts{viewport}) {
+        my ($vw, $vh) = @{$opts{viewport}};
+        $self->viewport($s, width => $vw, height => $vh, client => $ci);
+    }
+    if (defined $opts{alpha}) {
+        $self->alpha_modifier($s, $opts{alpha}, commit => 0, client => $ci);
+    }
     my $buf;
     if (defined($opts{buffer}) || defined($opts{pattern}) || defined($opts{width})) {
         $buf = $self->_resolve_buffer(%opts, client => $ci);
@@ -477,6 +592,13 @@ sub cursor {
     my $comp = $self->bind('wl_compositor', 6, client => $ci);
     my $s = $opts{name} // $self->_gen('cur');
     $self->send("req $comp.create_surface new:$s");
+    if ($opts{viewport}) {
+        my ($vw, $vh) = @{$opts{viewport}};
+        $self->viewport($s, width => $vw, height => $vh, client => $ci);
+    }
+    if (defined $opts{alpha}) {
+        $self->alpha_modifier($s, $opts{alpha}, commit => 0, client => $ci);
+    }
     my $buf;
     if (defined($opts{buffer}) || defined($opts{pattern}) || defined($opts{width})) {
         $buf = $self->_resolve_buffer(%opts, client => $ci);
